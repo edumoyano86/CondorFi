@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cron:run": "node scripts/run-crons.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.109.0",

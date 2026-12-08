@@ -78,31 +78,33 @@ flowchart TD
         ApiScrapper["/api/scrapper-tradfi.js\n(Ingestor Concurrente TradFi)"]
     end
 
-    subgraph Automation ["Orquestación de Tareas"]
-        GHA["GitHub Actions Cron\n(*/15 14-19 * * 1-5)\nHorario bursátil BYMA/Wall Street"]
-        VercelCron["Vercel Daily Cron\n(0 14 * * *)"]
+    subgraph Automation ["Orquestación 100% Gratuita (GitHub Actions Node.js)"]
+        GHA_Market["scanner-cron.yml\n(*/30 14-20 * * 1-5)\nHorario bursátil BYMA/Wall Street"]
+        GHA_Crypto["crypto-bot-cron.yml\n(0 */2 * * *)\nCripto 24/7 + Retención DB"]
+        Runner["condorfi-ui/scripts/run-crons.mjs\n(Ejecución directa en Node.js, 0 CPU Vercel)"]
     end
 
-    subgraph Storage ["Base de Datos & Auth (Supabase)"]
+    subgraph Storage ["Base de Datos & Auth (Supabase Free Plan)"]
         Auth["Supabase Auth (JWT)"]
         DB_Cartera["public.cartera_activa (RLS)"]
         DB_Links["public.telegram_links (RLS)"]
-        DB_Quotes["public.cotizaciones_tradfi"]
+        DB_Quotes["public.cotizaciones_tradfi / historicas\n(Limpieza automática 14-30 días)"]
     end
 
     subgraph Feeds ["Proveedores de Datos Externos"]
         YF["Yahoo Finance API\n(Velas 1D/1H, TradFi, CEDEARs)"]
-        Binance["Binance API\n(Klines 1D Cripto)"]
+        Binance["Binance / CriptoYa API\n(Klines & Arbitraje Cripto)"]
         DolarApi["DolarAPI / CriptoYa\n(FX Dólar Cripto en Vivo)"]
         TelegramAPI["Telegram Bot API\n(sendMessage HTTPS)"]
     end
 
-    GHA -->|GET /api/cron/scanner| ApiScanner
-    VercelCron -->|GET /api/cron/scanner| ApiScanner
-    ApiScanner -->|Consulta posiciones| DB_Cartera
-    ApiScanner -->|Velas históricas| YF
-    ApiScanner -->|Velas cripto| Binance
-    ApiScanner -->|Despacha alerta| ApiSend
+    GHA_Market -->|node scripts/run-crons.mjs market| Runner
+    GHA_Crypto -->|node scripts/run-crons.mjs crypto| Runner
+    Runner -->|Consulta posiciones y retención| DB_Cartera
+    Runner -->|Persiste cotizaciones y limpia >14d| DB_Quotes
+    Runner -->|Velas históricas| YF
+    Runner -->|Velas y spreads cripto| Binance
+    Runner -->|Despacha alerta directa| TelegramAPI
 
     UI -->|Google OAuth| Auth
     UI -->|FX vivo| DolarApi
@@ -127,9 +129,13 @@ flowchart TD
 * **El Problema:** El scraper de activos masivos devolvía arrays consolidados con cientos de instrumentos financieros con indicadores técnicos, provocando el fallo `Response data too large` en servicios de cron externos y cuellos de botella de memoria en Node.js.
 * **La Solución:** Desacople estricto entre ingestión y telemetría HTTP. Los datos se persisten en lote (`bulk insert`) en Supabase y la función retorna un payload ultraligero de confirmación (~150 bytes con status, tiempo de ejecución y total de filas procesadas), asegurando estabilidad 24/7 sin bloqueos por memoria.
 
-### 3. Automatización de Alta Frecuencia en Horario Bursátil
-* **El Problema:** Las cuentas gratuitas de Vercel (Hobby) limitan los cron jobs a una ejecución diaria (`0 * * * *` causaba `Build Failed`).
-* **La Solución:** Pipeline automatizado mediante **GitHub Actions** configurado con la expresión cron `*/15 14-19 * * 1-5`. Esto asegura ejecuciones de alta frecuencia cada 15 minutos exclusivamente durante las ruedas bursátiles de BYMA y Wall Street (11:00 a 17:00 hora de Argentina), optimizando recursos y manteniendo `vercel.json` 100% compatible.
+### 3. Automatización 100% Gratuita en GitHub Actions (0 CPU en Vercel)
+* **El Problema:** Las cuentas gratuitas de Vercel (Hobby) limitan los cron jobs integrados a 1 ejecución diaria y aplican una cuota mensual estricta de *Fluid Active CPU* (4 horas/mes). Invocar endpoints HTTP de Vercel desde `cron-job.org` agotaba esa cuota a mitad de mes y pausaba los despliegues (`402 DEPLOYMENT_DISABLED`). Adicionalmente, la acumulación ilimitada de filas en Supabase podía acercarse al límite gratuito de 500 MB.
+* **La Solución:**
+  * Se eliminaron los crons de `vercel.json` y se reemplazaron invocaciones HTTP externas por ejecución **directa en Node.js dentro de GitHub Actions** mediante [`condorfi-ui/scripts/run-crons.mjs`](condorfi-ui/scripts/run-crons.mjs):
+    * [`.github/workflows/scanner-cron.yml`](.github/workflows/scanner-cron.yml) (`*/30 14-20 * * 1-5`): escáner MTFA, scraper TradFi e insights durante horario bursátil de BYMA y Wall Street.
+    * [`.github/workflows/crypto-bot-cron.yml`](.github/workflows/crypto-bot-cron.yml) (`0 */2 * * *`): recolector de arbitraje cripto 24/7, insights cripto y tarea `cleanup`.
+  * **Retención Automática en Supabase:** La tarea `cleanup` elimina automáticamente cotizaciones con más de 14 días y alertas con más de 30 días, manteniendo la base de datos por debajo de los 500 MB del plan gratuito y consumiendo **0 CPU en Vercel** para tareas en segundo plano.
 
 ### 4. Fidelidad Matemática del RSI (Wilder's Smoothing)
 * **El Problema:** Las librerías genéricas de análisis técnico suelen aproximar el RSI utilizando medias móviles simples (SMA), generando señales falsas de sobrecompra o sobreventa en activos de alta volatilidad.
@@ -185,6 +191,21 @@ schema.sql
 npm run dev
 ```
 La aplicación estará disponible en `http://localhost:5173`.
+
+### 6. GitHub Repository Secrets (para Crons Gratuitos en GitHub Actions)
+En tu repositorio de GitHub ve a **Settings → Secrets and variables → Actions** y configura:
+* `SUPABASE_URL`: URL de tu proyecto en Supabase (`https://...supabase.co`).
+* `SUPABASE_SERVICE_ROLE_KEY`: Service Role Key de Supabase (permite escritura y limpieza batch saltando RLS de usuario).
+* `TELEGRAM_BOT_TOKEN`: Token del bot generado en `@BotFather`.
+* `TELEGRAM_CHAT_ID` *(Opcional)*: Chat ID para reportes consolidados generales.
+* `CRON_SECRET` *(Opcional)*: Secreto compartido para endpoints protegidos.
+
+También puedes ejecutar las tareas localmente con:
+```bash
+npm run cron:run -- market   # scanner + scrapper-tradfi + insights-tradfi
+npm run cron:run -- crypto   # bot + insights-cripto + cleanup
+npm run cron:run -- cleanup  # limpieza de retención en Supabase
+```
 
 ---
 

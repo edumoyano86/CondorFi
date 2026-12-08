@@ -1483,14 +1483,22 @@ export default async function handler(req, res) {
   }
 
   try {
-    // 1. Inicialización defensiva de Supabase
-    let db = supabaseCliente;
-    if (!db) {
-      const rawUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-      const url = rawUrl ? rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '') : null;
-      const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-      if (url && key) {
-        db = createClient(url, key);
+    // 1. Inicialización defensiva de Supabase (priorizando Service Role Key para escritura en backend)
+    let db = null;
+    const rawUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+    const url = rawUrl ? rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '') : null;
+
+    if (url && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      db = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+    } else {
+      db = supabaseCliente;
+      if (!db && url) {
+        const key = process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+        if (key) {
+          db = createClient(url, key);
+        }
       }
     }
 

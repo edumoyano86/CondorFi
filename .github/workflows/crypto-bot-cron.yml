@@ -1,0 +1,35 @@
+name: CondorFi Crypto Arbitrage & DB Cleanup Cron
+
+on:
+  schedule:
+    # Cada 2 horas, 24/7 para monitoreo cripto y limpieza de retención en Supabase
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+
+jobs:
+  cripto-y-limpieza:
+    name: Ejecutar Bot Cripto, Insights y Retención DB en Node.js
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: condorfi-ui/package-lock.json
+
+      - name: Instalar dependencias de condorfi-ui
+        run: npm ci --prefix condorfi-ui
+
+      - name: Ejecutar perfil crypto y limpieza en Supabase
+        working-directory: condorfi-ui
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: node scripts/run-crons.mjs crypto

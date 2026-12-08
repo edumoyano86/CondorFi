@@ -250,14 +250,22 @@ export default async function handler(req, res) {
 
     const fallidosCount = Math.max(0, tickersAConsultar.length - exitosos.length);
 
-    // 3. Resolución defensiva del cliente Supabase
-    let db = supabase;
-    if (!db) {
-      const rawUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-      const url = rawUrl ? rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '') : null;
-      const key = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-      if (url && key) {
-        db = createClient(url, key);
+    // 3. Resolución defensiva del cliente Supabase (priorizando Service Role Key para tareas batch)
+    let db = null;
+    const rawUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+    const url = rawUrl ? rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '') : null;
+
+    if (url && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      db = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+    } else {
+      db = supabase;
+      if (!db && url) {
+        const key = process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+        if (key) {
+          db = createClient(url, key);
+        }
       }
     }
 

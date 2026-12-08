@@ -12,7 +12,8 @@
     "start": "node bot_cripto.js",
     "bot": "node bot_cripto.js",
     "ui": "npm --prefix condorfi-ui run dev",
-    "test:db": "node test_db.js"
+    "test:db": "node test_db.js",
+    "cron:run": "node condorfi-ui/scripts/run-crons.mjs"
   },
   "keywords": [
     "condorfi",
